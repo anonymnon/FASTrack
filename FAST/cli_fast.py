@@ -574,7 +574,7 @@ def main():
             if len(new_motility.full_len_vel) < 10:
                 continue
 
-            top_5_velocity, percent_stuck, MVEL, MVEL_filtered, max_vel_u, MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all, num_points_filtered, std_len_filtered, skew_len_filtered = new_motility.plot_length_velocity(extra_fname=out_vl_png_fname, max_vel=plot_ymax, max_length = plot_xmax, min_path_length=min_path_length, percent_tolerance=percent_tolerance, min_points=10, print_plot=True, maxvel_color = maxvel_color, fit_f = fit_function)
+            top_5_velocity, percent_stuck, MVEL, MVEL_filtered, max_vel_u, MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all, num_points_filtered, std_len_filtered, skew_len_filtered, MVEL_weighted = new_motility.plot_length_velocity(extra_fname=out_vl_png_fname, max_vel=plot_ymax, max_length = plot_xmax, min_path_length=min_path_length, percent_tolerance=percent_tolerance, min_points=10, print_plot=True, maxvel_color = maxvel_color, fit_f = fit_function)
 
             #If eary terminated - skip to next interation
             if top_5_velocity == -1:
@@ -584,7 +584,7 @@ def main():
             combined_stats.append([num_points_filtered,top_5_velocity, percent_stuck, MVEL, MVEL_filtered, max_vel_u, MVIS, mean_len_all, mean_len_filtered, mean_len_mobile])
 
             #Add a row to the per-movie summary CSV data
-            summary_rows.append([summary_row_label, summary_row_pca, top_5_velocity, MVEL_filtered, MVEL, percent_stuck, mean_len_filtered, std_len_filtered, skew_len_filtered] + [param_values[c] for c in param_columns])
+            summary_rows.append([summary_row_label, summary_row_pca, top_5_velocity, MVEL_filtered, MVEL, MVEL_weighted, percent_stuck, mean_len_filtered, std_len_filtered, skew_len_filtered] + [param_values[c] for c in param_columns])
 
             #Write length-velocity data
             new_motility.write_length_velocity(extra_fname=out_vl_txt_fname)
@@ -638,7 +638,9 @@ def main():
         combined_full_fname   = top_root+'/combined_full_length_velocity.txt'
         combined_max_fname    = top_root+'/combined_max_length_velocity.txt'
         combined_params_fname = top_root+'/combined_params.txt'
-        combined_param_values = dict(analysis_param_values,movies=','.join(process_folders[top_root]))
+        #plot_version changes whenever the figure layout does, so combined
+        #plots cached by an older version get re-rendered
+        combined_param_values = dict(analysis_param_values,movies=','.join(process_folders[top_root]),plot_version=2)
 
         combining_cached = (not force_analysis and not recalculate
                             and not top_root_reanalyzed
@@ -677,7 +679,7 @@ def main():
             combined_extra_txt = cwd+'/outputs/'+main_out_dir+'/combined/'+root_header+'_'
 
             #Process data and write results
-            top_5_velocity, percent_stuck, MVEL, MVEL_filtered, max_vel_u, MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all,num_points_filtered, std_len_filtered, skew_len_filtered = combined_motility.plot_length_velocity(header='combined_', extra_fname=combined_extra_png, max_vel=plot_ymax, max_length = plot_xmax, min_path_length=min_path_length, percent_tolerance=percent_tolerance, min_points=10, print_plot=True, maxvel_color = maxvel_color, fit_f = fit_function)
+            top_5_velocity, percent_stuck, MVEL, MVEL_filtered, max_vel_u, MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all,num_points_filtered, std_len_filtered, skew_len_filtered, MVEL_weighted = combined_motility.plot_length_velocity(header='combined_', extra_fname=combined_extra_png, max_vel=plot_ymax, max_length = plot_xmax, min_path_length=min_path_length, percent_tolerance=percent_tolerance, min_points=10, print_plot=True, maxvel_color = maxvel_color, fit_f = fit_function)
 
             #If eary terminated - skip to next iteration
             if top_5_velocity == -1:
@@ -714,7 +716,7 @@ def main():
     #LEVEL1 directory itself rather than the generic "summary.csv", so results
     #from different LEVEL1 runs don't all share the same filename
     if len(summary_rows) > 0:
-        summary_header = ['filename','pCa','top5_velocity_nm_s','MVEL_filtered_nm_s','MVEL_unfiltered_nm_s','percent_stuck','FIL_LENGTH_mean_nm','FIL_LENGTH_std_nm','FIL_LENGTH_skew']+param_columns
+        summary_header = ['filename','pCa','top5_velocity_nm_s','MVEL_filtered_nm_s','MVEL_unfiltered_nm_s','MVEL_weighted_nm_s','percent_stuck','FIL_LENGTH_mean_nm','FIL_LENGTH_std_nm','FIL_LENGTH_skew']+param_columns
 
         summary_csv_name  = os.path.basename(main_dir)+'.csv'
         summary_csv_paths = [os.path.join(main_dir,summary_csv_name),

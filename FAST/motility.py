@@ -1602,8 +1602,8 @@ class Motility:
         
         if num_points_filtered < min_points:
             #There is no frame-link
-            print('Warning: There is not enough velocity data! - %d points'%(num_points_t))
-            return -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
+            print('Warning: There is not enough velocity data! - %d points'%(num_points_filtered))
+            return -1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1
         
         #Statistics data
         MVEL_filtered      = np.mean(self.full_len_vel[valid_filtered,1])
@@ -1617,6 +1617,9 @@ class Motility:
         #Get filament length and velocities
         fil_len     = self.full_len_vel[valid_filtered,0]
         fil_vel     = self.full_len_vel[valid_filtered,1]
+
+        #Length-weighted mean velocity, so numerous short filaments don't dominate the mean
+        MVEL_weighted = np.average(fil_vel,weights=fil_len)
 
         #Standard deviation and skewness of the filtered filament lengths (FIL-LENGTH)
         std_len_filtered  = np.std(fil_len)
@@ -1757,22 +1760,33 @@ class Motility:
                 #Left boundary for velocity histograms
                 left_h1        = left+width
                 left_h2        = left_h1   +0.15
+                left_h3        = left_h2   +0.15
                 
                 #Lower boundary for the length histogram 
                 bottom_v1      = bottom+0.27
                 
                 rect_scatter   = [left        , bottom_v1     , width  , height  ]
-                rect_tolerance = [left_h1+0.01, bottom+0.02   , 0.29   , 0.24    ]
+                rect_tolerance = [left_h1+0.01, bottom+0.02   , 0.44   , 0.24    ]
                 rect_histy1    = [left_h1     , bottom_v1     , 0.15   , height  ]
                 rect_histy2    = [left_h2     , bottom_v1     , 0.15   , height  ]
+                rect_histy3    = [left_h3     , bottom_v1     , 0.15   , height  ]
                 rect_histx1    = [left        , bottom+0.02   , width  , 0.25    ]
                 
+                #Widen the figure to fit the third velocity histogram, rescaling the
+                #horizontal positions so every other panel keeps its size
+                fig_width,fig_height = plotparams.get_figsize(1200)
+                width_scale          = 1.15
+                for rect in (rect_scatter,rect_tolerance,rect_histy1,rect_histy2,rect_histy3,rect_histx1):
+                    rect[0] /= width_scale
+                    rect[2] /= width_scale
+                
                 #Plot the data and fit
-                py.figure(0,figsize=plotparams.get_figsize(1200))
+                py.figure(0,figsize=(width_scale*fig_width,fig_height))
                 axScatter    = py.axes(rect_scatter)
                 
                 axHisty1     = py.axes(rect_histy1)
                 axHisty2     = py.axes(rect_histy2)
+                axHisty3     = py.axes(rect_histy3)
                 
                 axHistx1     = py.axes(rect_histx1)
                 
@@ -1840,6 +1854,10 @@ class Motility:
                 #Get the y-limit for y-histogram-1
                 max_prob_t = axHisty1.get_xlim()[1]
                 
+                #Plot histogram of the filtered velocities weighted by filament length
+                axHisty3.hist(fil_vel,bins=v_bin_edges,weights=fil_len,density=True,orientation='horizontal',color='gray')
+                max_prob_w = axHisty3.get_xlim()[1]
+                
                 #Plot the data and fit
                 axScatter.plot(1E-3*fil_len,fil_vel,'.',markersize=5 ,color='gray')
                 axScatter.plot(1E-3*self.max_len_vel[max_valid,0],self.max_len_vel[max_valid,1],marker='^',markersize=5,mec=maxvel_color, mfc=maxvel_color,linestyle='None')
@@ -1853,6 +1871,8 @@ class Motility:
                 axHisty1.plot([0,max_prob_t],np.ones(2)*MVEL_filtered  ,color='k',linestyle='-',linewidth=5)
                 
                 axHisty2.plot([0,max_prob_a],np.ones(2)*MVEL  ,'k-'    ,linewidth=5)
+                
+                axHisty3.plot([0,max_prob_w],np.ones(2)*MVEL_weighted  ,'k-'    ,linewidth=5)
                 
                 axHistx1.plot([mean_len_filtered*1E-3,mean_len_filtered*1E-3],[0,max_prob_l],'k-'     ,linewidth=5)
                 
@@ -1879,6 +1899,9 @@ class Motility:
                 axHisty2.set_yticks(vel_ticks)
                 axHisty2.set_yticklabels(vel_ticks*1E-3)
                 
+                axHisty3.set_yticks(vel_ticks)
+                axHisty3.set_yticklabels(vel_ticks*1E-3)
+                
                 axScatter.text(0,max_vel,r'$x10^3$',fontsize=25)
                 
                 #X/Y limits
@@ -1893,16 +1916,20 @@ class Motility:
                 
                 axHisty1.set_ylim([0,max_vel])
                 axHisty2.set_ylim([0,max_vel])
+                axHisty3.set_ylim([0,max_vel])
                 
                 axHistx1.set_xlim([0,max_length*1E-3])
                 
                 #Remove the xtick labels for the histogram
                 axHisty1.ticklabel_format(style='sci', axis='x', scilimits=(-5,5))
                 axHisty2.ticklabel_format(style='sci', axis='x', scilimits=(-5,5))
+                axHisty3.ticklabel_format(style='sci', axis='x', scilimits=(-5,5))
                 
                 py.setp(axHisty1.get_xticklabels(), visible=False)
                 py.setp(axHisty2.get_xticklabels(), visible=False)
                 py.setp(axHisty2.get_yticklabels(), visible=False)
+                py.setp(axHisty3.get_xticklabels(), visible=False)
+                py.setp(axHisty3.get_yticklabels(), visible=False)
                 py.setp(axHistx1.get_yticklabels(), visible=False)
     
                 #Labels for the histogram plots
@@ -1912,6 +1939,7 @@ class Motility:
                 
                 axHisty1.text(0.1*max_prob_t,1.1*max_vel,'Filtered'  ,fontsize=text_font_size)
                 axHisty2.text(0.1*max_prob_a,1.1*max_vel,'Unfiltered',fontsize=text_font_size)
+                axHisty3.text(0.1*max_prob_w,1.1*max_vel,'Weighted',fontsize=text_font_size)
                 
                 #Get maximum length for writing velocity on the figure
                 axScatter.plot(max_length*1E-3*np.array([1,2])/15.0,[2150/2400.0*max_vel,2150/2400.0*max_vel],'k--'     ,linewidth=5)
@@ -1924,6 +1952,7 @@ class Motility:
                 
                 axHisty1.text(0.1*max_prob_t,1900/2400.0*max_vel,r"%.f$^{MVEL_{%s}}$"%(MVEL_filtered,tolerance_string)  ,fontsize=text_font_size,color='k')
                 axHisty2.text(0.1*max_prob_a,1900/2400.0*max_vel,r"%.f$^{MVEL}$"%(MVEL)       ,fontsize=text_font_size,color='k')
+                axHisty3.text(0.1*max_prob_w,1900/2400.0*max_vel,r"%.f$^{MVEL_{LEN}}$"%(MVEL_weighted)  ,fontsize=text_font_size,color='k')
                 axHisty2.text(0.15*max_prob_a,1600/2400.0*max_vel,r"%.f$^{\%%STUCK}$"%(percent_stuck)   ,fontsize=text_font_size,color='k')
                 axHistx1.text(mean_len_filtered*1E-3,max_prob_l*0.5,r"%.3f$^{<FIL-LENGTH>}$"%(mean_len_filtered*1E-3) ,fontsize=text_font_size,color='k')
             
@@ -1934,9 +1963,9 @@ class Motility:
         
         #List to be returned
         if not fit_f == 'none':
-            return_list  = top_5_velocity, percent_stuck, MVEL, MVEL_filtered, max_vel_u, MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all,num_points_filtered, std_len_filtered, skew_len_filtered
+            return_list  = top_5_velocity, percent_stuck, MVEL, MVEL_filtered, max_vel_u, MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all,num_points_filtered, std_len_filtered, skew_len_filtered, MVEL_weighted
         else:
-            return_list  = top_5_velocity, percent_stuck, MVEL, MVEL_filtered, -1       , MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all,num_points_filtered, std_len_filtered, skew_len_filtered
+            return_list  = top_5_velocity, percent_stuck, MVEL, MVEL_filtered, -1       , MVIS, mean_len_stuck, mean_len_filtered, mean_len_mobile, mean_len_all,num_points_filtered, std_len_filtered, skew_len_filtered, MVEL_weighted
 
         return return_list
 
