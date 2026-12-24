@@ -37,6 +37,11 @@ from imageio import imwrite
 from skimage import exposure
 
 from tifffile import imread as read_multipage
+from tifffile import TiffFile
+import logging
+
+#A damaged stack is reported once by read_stack_info, not tag by tag
+logging.getLogger('tifffile').setLevel(logging.CRITICAL)
 
 def get_exploded_dir(fname):
     '''
@@ -73,6 +78,96 @@ def stretch_contrast(img,p_low=0.05,p_high=99.95,full_range_threshold=0.9):
         out_dtype = np.uint8
 
     return exposure.rescale_intensity(img,in_range=(lo,hi),out_range=out_dtype)
+
+#Private tif tag in which MicroManager stores each frame's own metadata
+MICROMANAGER_TAG = 51123
+
+def find_stack_file(directory):
+    '''
+    Raw tif stack that belongs to a movie folder, i.e. the stack next to the
+    folder that stack2tifs would explode into it. None if there isn't one.
+    '''
+    abs_dir = os.path.abspath(directory)
+    parent  = os.path.dirname(abs_dir)
+    if not os.path.isdir(parent):
+        return None
+    for tif_file in sorted(os.listdir(parent)):
+        fname = parent+os.sep+tif_file
+        if (os.path.splitext(tif_file)[1] == '.tif' and not tif_file.startswith(('img_','._'))
+                and get_exploded_dir(fname) == abs_dir and os.path.isfile(fname)):
+            return fname
+    return None
+
+def read_stack_info(fname):
+    '''
+    Number of frames in a tif stack and their elapsed times in ms, with the
+    first frame at 0. Times come from the stack itself or, failing that, from
+    MicroManager's *_metadata.txt file next to it, and are None if neither has
+    them. Raises ValueError if the stack isn't a complete grayscale movie.
+    '''
+    file_size = os.path.getsize(fname)
+    times     = []
+    with TiffFile(fname) as tif:
+        num_frames = len(tif.pages)
+        for page in tif.pages:
+            if len(page.shape) != 2:
+                raise ValueError('not a grayscale image stack')
+            if any(offset+count > file_size for offset,count in zip(page.dataoffsets,page.databytecounts)):
+                raise ValueError('file is incomplete (damaged, or still being copied)')
+            tag   = page.tags.get(MICROMANAGER_TAG)
+            value = tag.value if tag is not None else None
+            times.append(value.get('ElapsedTime-ms') if isinstance(value,dict) else None)
+
+        #A file cut off between frames has intact frames, but fewer of them
+        #than MicroManager's own index at the start of the file lists
+        if tif.is_micromanager:
+            index_map = (tif.micromanager_metadata or {}).get('IndexMap')
+            if index_map is not None and len(index_map) > num_frames:
+                raise ValueError('file is incomplete (damaged, or still being copied)')
+
+    #MicroManager sometimes fails to record the time of the last frame(s);
+    #make_frame_links extrapolates those, so only a gap elsewhere is a problem
+    while len(times) > 0 and times[-1] is None:
+        times.pop()
+
+    if len(times) < num_frames or None in times:
+        sidecar = os.path.join(os.path.dirname(fname),os.path.basename(fname).split('.')[0]+'_metadata.txt')
+        if os.path.isfile(sidecar):
+            with open(sidecar,'r') as f:
+                sidecar_times = re.findall(r'"ElapsedTime-ms"\s*:\s*(\d+(?:\.\d+)?)',f.read())
+            if None in times or len(sidecar_times) > len(times):
+                times = sidecar_times
+
+    #At least two times are needed to get a frame interval
+    if len(times) < 2 or None in times:
+        return num_frames,None
+
+    times = sorted(float(t) for t in times)
+    return num_frames,[t-times[0] for t in times]
+
+def write_elapsed_times(directory,times):
+    '''
+    Write elapsed times (ms) to the metadata.txt file read by read_metadata
+    '''
+    with open(directory+os.sep+'metadata.txt','w') as f:
+        for t in times:
+            f.write('  "ElapsedTime-ms": {},\n'.format(float(t)))
+
+def read_stack_frame(fname,frame_no):
+    '''
+    Read one frame of a tif stack, contrast-stretched in memory exactly like
+    the frames stack2tifs writes out. None if the stack has no such frame.
+    '''
+    with TiffFile(fname) as tif:
+        if frame_no >= len(tif.pages):
+            return None
+        img = stretch_contrast(tif.pages[frame_no].asarray())
+
+    #A frame that uses its full 16-bit range stays 16-bit when exploded, and
+    #is reduced to 8 bits by cv2.imread(...,IMREAD_GRAYSCALE) on reading
+    if img.dtype == np.uint16:
+        img = (img >> 8).astype(np.uint8)
+    return img
 
 def stack_to_tiffs_py3(fname,frame_rate=1.0,extract_metadata=False):
     '''
@@ -1459,6 +1554,7 @@ class Motility:
         #If the file does not exist, exit the loop
         if not self.frame.read_frame(num_frame):
             sys.exit('File not found!')
+        self.width,self.height = self.frame.width,self.frame.height
         
         self.frame.low_pass_filter()
 
@@ -2045,16 +2141,20 @@ class Frame:
         
     def read_frame(self, frame_no):
         '''
-        Read the image file corresponding to a frame
+        Read the image corresponding to a frame - from its exploded tif file
+        if there is one, otherwise directly from the movie's raw tif stack
         '''
         fname         = self.directory+'/'+self.header+'%03d'%frame_no+'_'+self.tail+'_000.tif' 
         self.frame_no = frame_no 
         
         #Use openCV to read 16bit images
-        if not os.path.isfile(fname):
-            return False
-        
-        self.img      = cv2.imread(fname,cv2.IMREAD_GRAYSCALE)
+        if os.path.isfile(fname):
+            self.img  = cv2.imread(fname,cv2.IMREAD_GRAYSCALE)
+        else:
+            stack_file = find_stack_file(self.directory)
+            self.img   = read_stack_frame(stack_file,int(frame_no)) if stack_file is not None else None
+            if self.img is None:
+                return False
         
         #Convert to 8bits
         self.img      = img_as_uint(self.img)

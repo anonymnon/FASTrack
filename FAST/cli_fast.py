@@ -78,6 +78,52 @@ def _process_frame(args):
     new_Motility.read_frame(float(frame_no), force_analysis)
     new_Motility.save_frame()
 
+def _prepare_stacks(main_dir,frame_rate=None):
+    '''
+    Set up a movie folder for every raw tif stack under main_dir that has no
+    exploded frames, so its frames are read straight from the stack. The
+    folder has the name stack2tifs would give it, but only gets the frame
+    times (metadata.txt) and the list of frames (.in file).
+    '''
+    for root, subFolders, files in os.walk(main_dir):
+        for tif_file in sorted(files):
+            if os.path.splitext(tif_file)[1] != '.tif' or tif_file.startswith(('img_','._')):
+                continue
+            fname     = root+'/'+tif_file
+            movie_dir = motility.get_exploded_dir(fname)
+
+            #Already-exploded movies keep using their exploded frames
+            if os.path.isdir(movie_dir) and any(x.endswith('.tif') for x in os.listdir(movie_dir)):
+                continue
+
+            #One bad stack shouldn't abort the whole batch
+            try:
+                num_frames,times = motility.read_stack_info(fname)
+            except Exception as e:
+                print('Skipping %s - cannot read it as a movie: %s'%(fname,e))
+                #Don't let a list of frames from an earlier run send this
+                #movie into the analysis without readable images
+                if os.path.isfile(movie_dir+'.in') and not os.path.isfile(movie_dir+'/links.npy'):
+                    os.remove(movie_dir+'.in')
+                continue
+            if num_frames < 2:
+                print('Skipping %s - it has only one frame'%(fname))
+                continue
+
+            #Never guess the frame times: every speed depends on them
+            has_times = os.path.isfile(movie_dir+'/metadata.txt')
+            if not has_times and times is None:
+                if frame_rate is None:
+                    print('Skipping %s - no frame times recorded for it (give its frame rate with -fps)'%(fname))
+                    continue
+                times = [1000.0*i/frame_rate for i in range(num_frames)]
+
+            os.makedirs(movie_dir,exist_ok=True)
+            if not has_times:
+                motility.write_elapsed_times(movie_dir,times)
+            with open(movie_dir+'.in','w') as f:
+                f.writelines('%d\n'%i for i in range(num_frames))
+
 #Suppress all the warnings
 warnings.filterwarnings("ignore")
 
@@ -108,6 +154,8 @@ def main():
     parser.add_argument('-ofps' ,default = 5,        type=int,   help='frame rate for the overlay movie (Default:5)')
     parser.add_argument('-sm'   ,action  = 'store_true'  ,default=False, help='make movie of skeletonized filaments only (no trajectories), with stuck filaments shown in red')
     parser.add_argument('-sfps' ,default = 5,        type=int,   help='frame rate for the skeleton movie (Default:5)')
+
+    parser.add_argument('-fps'  ,default = None,     type=float, help='frame rate (frames per second) for raw tif stacks that have no recorded frame times (Default: skip those stacks)')
 
     parser.add_argument('-p'    ,default = 5,       type=int,   help='minimum length for the paths to be analyzed (Default:5)')
     parser.add_argument('-n'    ,default = 5,       type=int,   help='number of consecutive frames for averaging (Default:5)')
@@ -188,6 +236,9 @@ def main():
     if main_dir == None or not os.path.isdir(main_dir):
         sys.exit("Directory doesn't exist. Program is exiting.")
 
+    if args_dict['fps'] is not None and args_dict['fps'] <= 0:
+        sys.exit("-fps must be greater than 0. Program is exiting.")
+
     #Main output directory - named after the top-level (Level1) directory only,
     #so output paths stay short and don't mirror the full input path
     main_dir_parent = os.path.dirname(main_dir)
@@ -205,6 +256,9 @@ def main():
     '''
         Prepare the files for data analysis
     ''' 
+
+    #Raw stacks don't need to be exploded with stack2tifs first
+    _prepare_stacks(main_dir,args_dict['fps'])
 
     #Tail for the tif files
     tail_tif = ""
@@ -226,7 +280,7 @@ def main():
             first_tif    = tif_files[0]
             name_parts   = first_tif.split('_')
             if len(name_parts) < 3 or not name_parts[1].isdigit():
-                print('Skipping %s - tif files here are not exploded frames (run stack2tifs first)'%root)
+                print('Skipping %s - no exploded frames or usable tif stack here'%root)
                 continue
 
             #Determine the naming scheme of the tif files
@@ -481,6 +535,13 @@ def main():
             if len(frame_nos) < 2:
                 print('Only %d frame(s) in %s - skipping (need at least 2 frames to calculate velocities)'%(len(frame_nos),root))
                 continue
+
+            #Without images only saved filaments can be used. Leave the movie
+            #and its saved results alone if this run needs the images
+            if not file_exists and not already_analyzed:
+                if force_analysis or not all(os.path.isfile(final_folder+'/filXYs%03d.npy'%no) for no in frame_nos):
+                    print('Skipping %s - its images are needed, but there are no exploded frames or readable tif stack'%(root))
+                    continue
 
             #Determine the number of frames in a movie
             number_of_frames = len(frame_nos)
