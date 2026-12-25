@@ -18,6 +18,18 @@ def aspect_ratio(text):
         raise argparse.ArgumentTypeError('the ratio must be between 0.2 (1:5) and 5 (5:1)')
     return ratio
 
+def label_spacing(text):
+    '''
+    Parse a distance between axis labels - any number above 0
+    '''
+    try:
+        step = float(text)
+    except ValueError:
+        step = 0.0
+    if not 0 < step < float('inf'):
+        raise argparse.ArgumentTypeError(f"'{text}' is not a number above 0")
+    return step
+
 def main():
     warnings.filterwarnings("ignore")
 
@@ -61,6 +73,10 @@ def main():
                         help='Draw the fitted line dashed. With -d2, add 1 or 2 to do this only for -d or only for -d2 (Default: solid)')
     parser.add_argument('-open', nargs='?', choices=['1', '2', 'both'], const='both', default=None,
                         help='Draw the data points as open circles. With -d2, add 1 or 2 to do this only for -d or only for -d2 (Default: filled)')
+    parser.add_argument('-xt', type=label_spacing, default=None,
+                        help='Spacing between the labels on the X axis in pCa units, e.g. 0.5 (Default: automatic)')
+    parser.add_argument('-yt', type=label_spacing, default=None,
+                        help='Spacing between the labels on the Y axis in nm/s, e.g. 50, or on the 0-1 scale with -nl, e.g. 0.1 (Default: automatic)')
     args = parser.parse_args()
     if not args.d2 and '2' in (args.dash, args.open):
         parser.error('-dash 2 and -open 2 need a second file (-d2)')
@@ -84,12 +100,14 @@ def main():
                                    normalize=args.nl, fix_smin=args.fixmin,
                                    error_bars=args.eb, error_col=args.ec, error_col2=args.ec2,
                                    aspect_ratio=args.ar,
-                           dashed=args.dash, open_circles=args.open)
+                           dashed=args.dash, open_circles=args.open,
+                           x_step=args.xt, y_step=args.yt)
     else:
         hill.run_hill_fit(args.d, speed_col=args.c, pca_col=args.p,
                            baseline_subtract=args.bs, normalize=args.nl, fix_smin=args.fixmin,
                            error_bars=args.eb, error_col=args.ec, aspect_ratio=args.ar,
-                           dashed=args.dash, open_circles=args.open)
+                           dashed=args.dash, open_circles=args.open,
+                           x_step=args.xt, y_step=args.yt)
 
 if __name__ == "__main__":
     main()

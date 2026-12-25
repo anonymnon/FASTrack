@@ -8,6 +8,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.font_manager as fm
+from matplotlib.ticker import MultipleLocator
 
 # Use Arial if available, otherwise fall back to the default sans-serif
 if 'Arial' in [f.name for f in fm.fontManager.ttflist]:
@@ -330,6 +331,22 @@ def _layout(legend, aspect_ratio=None):
     legend.set_in_layout(True)
 
 
+def _set_label_spacing(ax, x_step=None, y_step=None):
+    '''
+    Put an axis label at every multiple of x_step/y_step (None: automatic)
+    '''
+    for axis, limits, step, option in ((ax.xaxis, ax.get_xlim(), x_step, '-xt'),
+                                       (ax.yaxis, ax.get_ylim(), y_step, '-yt')):
+        if step is None:
+            continue
+        span = abs(limits[1] - limits[0])
+        if span / step > 100:
+            sys.exit(f"{option} {step:g} is too small: the axis spans {span:.4g}, giving over 100 labels")
+        if step > span:
+            print(f"Warning: {option} {step:g} is larger than the axis range ({span:.4g}), so it may have no labels")
+        axis.set_major_locator(MultipleLocator(step))
+
+
 def _applies_to(choice, curve):
     '''
     True if a style option ('1', '2', 'both' or None) covers curve '1' or '2'
@@ -361,7 +378,7 @@ def _label_error_bars(ax, *all_errors):
 
 def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=False, normalize=False, fix_smin=False,
                  error_bars=None, error_col=None, aspect_ratio=None,
-                 dashed=None, open_circles=None):
+                 dashed=None, open_circles=None, x_step=None, y_step=None):
     parent_dir  = os.path.dirname(os.path.abspath(data_file))
     csv_stem    = os.path.splitext(os.path.basename(data_file))[0]
     short_label = _short_label(csv_stem)
@@ -400,6 +417,7 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
             label=_fit_label(fit, prefix=short_label, normalized=normalize))
     _label_error_bars(ax, errors)
     ax.invert_xaxis()
+    _set_label_spacing(ax, x_step, y_step)
     ax.set_xlabel('pCa')
     ax.set_ylabel('Normalized speed (0-1)' if normalize else 'Speed (nm/s)')
     ax.set_title(short_label + suffix)
@@ -420,7 +438,7 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
                           speed_col2=None, pca_col2=None, baseline_subtract=False,
                           color1='black', color2='red', normalize=False, fix_smin=False,
                           error_bars=None, error_col=None, error_col2=None, aspect_ratio=None,
-                          dashed=None, open_circles=None):
+                          dashed=None, open_circles=None, x_step=None, y_step=None):
     '''
     Fit two pCa/speed data files independently and plot both fits on the same
     graph (data_file1 in color1, data_file2 in color2 - default black/red),
@@ -483,6 +501,7 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
             label=_fit_label(fit2, prefix=short2, normalized=normalize))
     _label_error_bars(ax, errors1, errors2)
     ax.invert_xaxis()
+    _set_label_spacing(ax, x_step, y_step)
     ax.set_xlabel('pCa')
     ax.set_ylabel('Normalized speed (0-1)' if normalize else 'Speed (nm/s)')
     ax.set_title(short1 + '_' + short2 + suffix)

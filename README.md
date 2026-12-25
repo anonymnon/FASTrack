@@ -33,7 +33,7 @@ This fork started as a minor update to Tural Aksel's original FASTrack program t
 - `fast` now resumes automatically after a crash or interruption, skipping movies (and **LEVEL2/LEVEL3** combined results) that a previous run already finished with the same analysis parameters, instead of reprocessing the whole batch from scratch (see "Resuming after a crash or interruption" below).
 - `fast` now reads raw micro-manager tif stacks directly, so `stack2tifs` is now a legacy command that is no longer needed and movies no longer need a second, exploded copy on disk (see "Preparation of movie files" below).
 - `hill` gains a `-fixmin` option that uses pCa 9 as the zero baseline (implying `-bs`) and fixes `S_min` at exactly 0 in the fit itself (a 3-parameter fit over `S_max`/`Ca50`/`n`), so the fitted curve actually passes through 0 rather than landing only approximately there (see "Hill equation fitting" below).
-- `hill` gains `-eb` (SD, SEM, 95% CI or range, computed from replicate rows) and `-ec` (a column of precomputed values) options to add error bars to each point, `-ar` to set the aspect ratio of the plot, and `-dash`/`-open` for dashed lines and open circles (see "Hill equation fitting" below).
+- `hill` gains `-eb` (SD, SEM, 95% CI or range, computed from replicate rows) and `-ec` (a column of precomputed values) options to add error bars to each point, `-ar` to set the aspect ratio of the plot, `-dash`/`-open` for dashed lines and open circles, and `-xt`/`-yt` to set the spacing of the axis labels (see "Hill equation fitting" below).
 
 **No changes were made to the core scientific calculations/algorithms** beyond the bug fixes noted above, which corrected unintended deviations from the original scoring logic rather than introducing new analysis behavior. **You should still cite the original paper by Tural Aksel** (see citation above) if you use this software or its outputs.
 
@@ -276,7 +276,7 @@ After installation, don't move the `FASTrack` directory to a different location 
 - Provide a CSV or Excel (`.xlsx`/`.xls`) file that contains at minimum a column of pCa values and a column of speed values. If multiple rows share the same pCa value they are averaged before fitting.
 
     ```
-    hill -d FILE [-c SPEED_COLUMN] [-p PCA_COLUMN] [-bs] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN] [-ar RATIO] [-dash [CURVE]] [-open [CURVE]]
+    hill -d FILE [-c SPEED_COLUMN] [-p PCA_COLUMN] [-bs] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN] [-ar RATIO] [-dash [CURVE]] [-open [CURVE]] [-xt SPACING] [-yt SPACING]
     ```
 
     - **FILE** (`-d`): path to the CSV or Excel input file **(required)**.
@@ -299,10 +299,12 @@ After installation, don't move the `FASTrack` directory to a different location 
 
 - **Line and point style**: `-dash` draws the fitted line dashed, and `-open` draws the data points as open circles instead of filled ones. With two files (`-d2`) they apply to both curves unless **CURVE** is given: `1` for `-d` only or `2` for `-d2` only, e.g. `-dash 2 -open 2` **(Default: solid line, filled circles)**.
 
+- **Axis label density**: `-xt SPACING` and `-yt SPACING` set the distance between labels on the X axis (in pCa units) and the Y axis (in nm/s, or on the 0-1 scale with `-nl`). Smaller values give more labels, e.g. `-xt 0.5 -yt 50` **(Default: automatic)**.
+
 - To compare two conditions on the same graph, pass a second file with `-d2`. Each file is still fit independently (its own Hill curve, its own reported parameters), but both are drawn on one plot and reported in one text file:
 
     ```
-    hill -d FILE1 -d2 FILE2 [-c2 SPEED_COLUMN2] [-p2 PCA_COLUMN2] [-col1 COLOR1] [-col2 COLOR2] [-bs] [-nl] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN [-ec2 ERROR_COLUMN2]] [-ar RATIO] [-dash [CURVE]] [-open [CURVE]]
+    hill -d FILE1 -d2 FILE2 [-c2 SPEED_COLUMN2] [-p2 PCA_COLUMN2] [-col1 COLOR1] [-col2 COLOR2] [-bs] [-nl] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN [-ec2 ERROR_COLUMN2]] [-ar RATIO] [-dash [CURVE]] [-open [CURVE]] [-xt SPACING] [-yt SPACING]
     ```
 
     - **FILE2** (`-d2`): path to a second CSV or Excel input file, fit and plotted alongside `-d` **(optional - omitting it runs the original single-file behavior)**.
