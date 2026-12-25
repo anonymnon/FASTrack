@@ -36,7 +36,15 @@ def main():
                         help='Normalize each curve to its own min/max speed (0-1 scale) before fitting/plotting - the minimum and maximum are taken per curve, not shared across -d/-d2. Ignores -bs. Output files get a "_nl" suffix')
     parser.add_argument('-fixmin', action='store_true', default=False,
                         help='Use pCa 9 as the zero baseline (implies -bs, even if -bs isn\'t separately given) and fix Smin at exactly 0 in the fit (a 3-parameter fit over Smax/Ca50/n) so the fitted curve passes through 0 there, instead of leaving Smin as a free parameter that only approximately reaches 0. Applies to -d2 as well when given.')
+    error_group = parser.add_mutually_exclusive_group()
+    error_group.add_argument('-eb', choices=list(hill.ERROR_BAR_LABELS), type=str.lower, default=None,
+                        help='Add error bars computed from the rows sharing each pCa value: sd (standard deviation), sem (standard error of the mean), ci95 (95%% confidence interval of the mean) or range (minimum to maximum). Applies to -d2 as well when given (Default: no error bars)')
+    error_group.add_argument('-ec', default=None,
+                        help='Add error bars from a column of already-calculated values in -d, for files with one row per pCa')
+    parser.add_argument('-ec2',  help='Name of the error column for -d2 (Default: same as -ec)', default=None)
     args = parser.parse_args()
+    if args.ec2 and not args.ec:
+        parser.error('-ec2 needs -ec')
     parser.print_help()
 
     if not os.path.isfile(args.d):
@@ -52,10 +60,12 @@ def main():
                                    speed_col2=args.c2, pca_col2=args.p2,
                                    baseline_subtract=args.bs,
                                    color1=args.col1, color2=args.col2,
-                                   normalize=args.nl, fix_smin=args.fixmin)
+                                   normalize=args.nl, fix_smin=args.fixmin,
+                                   error_bars=args.eb, error_col=args.ec, error_col2=args.ec2)
     else:
         hill.run_hill_fit(args.d, speed_col=args.c, pca_col=args.p,
-                           baseline_subtract=args.bs, normalize=args.nl, fix_smin=args.fixmin)
+                           baseline_subtract=args.bs, normalize=args.nl, fix_smin=args.fixmin,
+                           error_bars=args.eb, error_col=args.ec)
 
 if __name__ == "__main__":
     main()

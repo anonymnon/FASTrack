@@ -16,6 +16,10 @@ else:
     plt.rcParams['font.family'] = 'sans-serif'
 
 
+# Error-bar types computed from replicate rows (-eb) and how they're labeled
+ERROR_BAR_LABELS = {'sd': 'SD', 'sem': 'SEM', 'ci95': '95% CI', 'range': 'min-max range'}
+
+
 def hill_func(pCa, Smin, Smax, Ca50, n):
     Ca = 10.0 ** (-pCa)
     return Smin + (Smax - Smin) * Ca**n / (Ca50**n + Ca**n)
@@ -30,23 +34,51 @@ def _short_label(stem):
     return stem.split('_')[0]
 
 
-def _normalize_curve(speed_data, data_file):
+def _normalize_curve(speed_data, data_file, errors=None):
     '''
     Min-max scale speed_data to [0, 1] using this curve's own min/max (not
     shared across curves), so e.g. a 500 nm/s max and a 1000 nm/s max both
-    become 1.0 on their own curve.
+    become 1.0 on their own curve. Error bars are scaled by the same factor.
+    Returns (speed_data, errors).
     '''
     lo, hi = speed_data.min(), speed_data.max()
     if hi == lo:
         sys.exit(f"Cannot normalize {data_file}: all speed values are identical (no range to normalize)")
-    return (speed_data - lo) / (hi - lo)
+    if errors is not None:
+        errors = dict(errors, bars=errors['bars'] / (hi - lo))
+    return (speed_data - lo) / (hi - lo), errors
 
 
-def _load_pca_speed(data_file, speed_col, pca_col, baseline_subtract):
+def _replicate_errors(speeds, kind):
+    '''
+    (lower, upper) error-bar lengths around the mean for the replicate speeds
+    measured at one pCa. NaN (no error bar) if there is only one replicate.
+    '''
+    n = len(speeds)
+    if n < 2:
+        return np.nan, np.nan
+    if kind == 'range':
+        return speeds.mean() - speeds.min(), speeds.max() - speeds.mean()
+    err = speeds.std(ddof=1)
+    if kind in ('sem', 'ci95'):
+        err /= np.sqrt(n)
+    if kind == 'ci95':
+        err *= t_dist.ppf(0.975, df=n - 1)
+    return err, err
+
+
+def _load_pca_speed(data_file, speed_col, pca_col, baseline_subtract, error_bars=None, error_col=None):
     '''
     Read data_file, pick out the pCa/speed columns (case-insensitive), average
     any duplicate pCa values, and optionally subtract the pCa 9 baseline.
-    Returns (pCa_data, speed_data) as sorted-by-pCa numpy arrays.
+    Returns (pCa_data, speed_data, errors) as sorted-by-pCa numpy arrays.
+
+    errors is None unless error bars were requested, either as a type to
+    compute from the replicate rows at each pCa (error_bars, a key of
+    ERROR_BAR_LABELS) or as a column of precomputed values (error_col).
+    Otherwise it's a dict with the bars' 'label', their 'bars' lengths as a
+    2xN (lower, upper) array, and the number of rows 'n' at each pCa.
+    Subtracting the baseline shifts the points but not their error bars.
     '''
     ext = os.path.splitext(data_file)[1].lower()
     if ext in ('.xlsx', '.xls'):
@@ -67,9 +99,18 @@ def _load_pca_speed(data_file, speed_col, pca_col, baseline_subtract):
         hint = f"  Available velocity columns: {available}" if available else ""
         sys.exit(f"Speed column '{speed_col}' not found in {data_file}.{hint}\nUse -c to specify the column name.")
 
-    df = df[[col_map[pca_key], col_map[spd_key]]].copy()
-    df.columns = ['pca', 'speed']
-    df = df.dropna()
+    columns = [col_map[pca_key], col_map[spd_key]]
+    names   = ['pca', 'speed']
+    if error_col is not None:
+        err_key = error_col.strip().lower()
+        if err_key not in col_map:
+            sys.exit(f"Error column '{error_col}' not found in {data_file}. Available columns: {list(df.columns)}")
+        columns.append(col_map[err_key])
+        names.append('error')
+
+    df = df[columns].copy()
+    df.columns = names
+    df = df.dropna(subset=['pca', 'speed'])
     df['pca']   = df['pca'].astype(float)
     df['speed'] = df['speed'].astype(float)
 
@@ -77,6 +118,24 @@ def _load_pca_speed(data_file, speed_col, pca_col, baseline_subtract):
     grouped    = df.groupby('pca')['speed'].mean().sort_index()
     pCa_data   = grouped.index.values
     speed_data = grouped.values
+
+    errors = None
+    if error_col is not None:
+        if df['pca'].duplicated().any():
+            sys.exit(f"{data_file} has several rows for the same pCa, so the '{error_col}' column can't be used as "
+                     "error bars. Use -eb to compute them from those rows instead.")
+        bars = df.set_index('pca')['error'].astype(float).sort_index().values
+        if (bars < 0).any():
+            sys.exit(f"Error column '{error_col}' in {data_file} contains negative values")
+        errors = {'label': error_col.strip(), 'bars': np.array([bars, bars]), 'n': None}
+    elif error_bars is not None:
+        replicates = [df.loc[df['pca'] == p, 'speed'].values for p in pCa_data]
+        errors = {'label': ERROR_BAR_LABELS[error_bars],
+                  'bars':  np.array([_replicate_errors(r, error_bars) for r in replicates]).T,
+                  'n':     np.array([len(r) for r in replicates])}
+        single = [f"{p:g}" for p, n in zip(pCa_data, errors['n']) if n < 2]
+        if single:
+            print(f"Warning: only one speed value at pCa {', '.join(single)} in {data_file} - no error bar there")
 
     # Optionally subtract pCa 9 baseline so that no-calcium speed = 0
     if baseline_subtract:
@@ -89,7 +148,7 @@ def _load_pca_speed(data_file, speed_col, pca_col, baseline_subtract):
     if len(pCa_data) < 4:
         sys.exit(f"At least 4 distinct pCa values are required for the 4-parameter fit ({data_file})")
 
-    return pCa_data, speed_data
+    return pCa_data, speed_data, errors
 
 
 def _fit_hill(pCa_data, speed_data, fix_smin=False):
@@ -177,7 +236,7 @@ def _fit_hill(pCa_data, speed_data, fix_smin=False):
     }
 
 
-def _format_fit_block(label, pCa_data, speed_data, fit, normalized=False):
+def _format_fit_block(label, pCa_data, speed_data, fit, normalized=False, errors=None):
     '''
     Render one file's fit results (parameters, goodness of fit, data table)
     as text, in the same format used by the single-file report. When
@@ -212,10 +271,25 @@ def _format_fit_block(label, pCa_data, speed_data, fit, normalized=False):
     lines.append(f"  RMSE = {fit['rmse']:.4f}{su}")
     lines.append("")
     lines.append("Data Points (pCa averaged)")
-    lines.append(f"  {'pCa':>8}  {speed_header:>20}  {fitted_header:>20}")
-    lines.append(f"  {'-' * 8}  {'-' * 20}  {'-' * 20}")
-    for p, s, sf in zip(pCa_data, speed_data, fit['speed_pred']):
-        lines.append(f"  {p:8.4f}  {s:20.4f}  {sf:20.4f}")
+    header = f"  {'pCa':>8}  {speed_header:>20}  {fitted_header:>20}"
+    rule   = f"  {'-' * 8}  {'-' * 20}  {'-' * 20}"
+    if errors is not None:
+        lines.append(f"  Error bars: {errors['label']}")
+        header += f"  {'Error (-)':>12}  {'Error (+)':>12}"
+        rule   += f"  {'-' * 12}  {'-' * 12}"
+        if errors['n'] is not None:
+            header += f"  {'n':>4}"
+            rule   += f"  {'-' * 4}"
+    lines.append(header)
+    lines.append(rule)
+    for i, (p, s, sf) in enumerate(zip(pCa_data, speed_data, fit['speed_pred'])):
+        row = f"  {p:8.4f}  {s:20.4f}  {sf:20.4f}"
+        if errors is not None:
+            for e in errors['bars'][:, i]:
+                row += f"  {e:12.4f}" if np.isfinite(e) else f"  {'n/a':>12}"
+            if errors['n'] is not None:
+                row += f"  {errors['n'][i]:4d}"
+        lines.append(row)
     return "\n".join(lines) + "\n"
 
 
@@ -232,7 +306,27 @@ def _fit_label(fit, prefix, normalized=False):
             f'S(pCa50)={fit["speed_at_pCa50"]:.2f}{su}')
 
 
-def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=False, normalize=False, fix_smin=False):
+def _plot_points(ax, pCa_data, speed_data, errors, color):
+    '''
+    Draw the averaged data points, with error bars if there are any
+    '''
+    ax.plot(pCa_data, speed_data, 'o', color=color, markersize=6)
+    if errors is not None:
+        ax.errorbar(pCa_data, speed_data, yerr=errors['bars'], fmt='none', ecolor=color,
+                    elinewidth=1.2, capsize=3, capthick=1.2)
+
+
+def _label_error_bars(ax, *all_errors):
+    '''
+    State in the legend what the error bars represent
+    '''
+    labels = list(dict.fromkeys(e['label'] for e in all_errors if e is not None))
+    if labels:
+        ax.plot([], [], ' ', label='Error bars: ' + ' / '.join(labels))
+
+
+def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=False, normalize=False, fix_smin=False,
+                 error_bars=None, error_col=None):
     parent_dir  = os.path.dirname(os.path.abspath(data_file))
     csv_stem    = os.path.splitext(os.path.basename(data_file))[0]
     short_label = _short_label(csv_stem)
@@ -249,15 +343,16 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
     elif fix_smin:
         baseline_subtract = True
 
-    pCa_data, speed_data = _load_pca_speed(data_file, speed_col, pca_col, baseline_subtract)
+    pCa_data, speed_data, errors = _load_pca_speed(data_file, speed_col, pca_col, baseline_subtract,
+                                                   error_bars, error_col)
     if normalize:
-        speed_data = _normalize_curve(speed_data, data_file)
+        speed_data, errors = _normalize_curve(speed_data, data_file, errors)
     fit = _fit_hill(pCa_data, speed_data, fix_smin=fix_smin)
 
     # ── Text output ────────────────────────────────────────────────────────────
     txt_file = out_prefix + '.txt'
     with open(txt_file, 'w') as f:
-        f.write(_format_fit_block(os.path.basename(data_file), pCa_data, speed_data, fit, normalized=normalize))
+        f.write(_format_fit_block(os.path.basename(data_file), pCa_data, speed_data, fit, normalized=normalize, errors=errors))
     print(f"Results written to:  {txt_file}")
 
     # ── Plot ───────────────────────────────────────────────────────────────────
@@ -265,9 +360,10 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
     speed_smooth = hill_func(pCa_smooth, *fit['popt'])
 
     fig, ax = plt.subplots(figsize=(6, 4))
-    ax.plot(pCa_data, speed_data, 'o', color='black', markersize=6)
+    _plot_points(ax, pCa_data, speed_data, errors, 'black')
     ax.plot(pCa_smooth, speed_smooth, '-', color='red', linewidth=2,
             label=_fit_label(fit, prefix=short_label, normalized=normalize))
+    _label_error_bars(ax, errors)
     ax.invert_xaxis()
     ax.set_xlabel('pCa')
     ax.set_ylabel('Normalized speed (0-1)' if normalize else 'Speed (nm/s)')
@@ -287,7 +383,8 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
 
 def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa',
                           speed_col2=None, pca_col2=None, baseline_subtract=False,
-                          color1='black', color2='red', normalize=False, fix_smin=False):
+                          color1='black', color2='red', normalize=False, fix_smin=False,
+                          error_bars=None, error_col=None, error_col2=None):
     '''
     Fit two pCa/speed data files independently and plot both fits on the same
     graph (data_file1 in color1, data_file2 in color2 - default black/red),
@@ -298,6 +395,7 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
     '''
     speed_col2 = speed_col2 or speed_col
     pca_col2   = pca_col2 or pca_col
+    error_col2 = error_col2 or error_col
 
     parent_dir1 = os.path.dirname(os.path.abspath(data_file1))
     stem1       = os.path.splitext(os.path.basename(data_file1))[0]
@@ -317,12 +415,14 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
     elif fix_smin:
         baseline_subtract = True
 
-    pCa1, speed1 = _load_pca_speed(data_file1, speed_col, pca_col, baseline_subtract)
-    pCa2, speed2 = _load_pca_speed(data_file2, speed_col2, pca_col2, baseline_subtract)
+    pCa1, speed1, errors1 = _load_pca_speed(data_file1, speed_col, pca_col, baseline_subtract,
+                                              error_bars, error_col)
+    pCa2, speed2, errors2 = _load_pca_speed(data_file2, speed_col2, pca_col2, baseline_subtract,
+                                              error_bars, error_col2)
 
     if normalize:
-        speed1 = _normalize_curve(speed1, data_file1)
-        speed2 = _normalize_curve(speed2, data_file2)
+        speed1, errors1 = _normalize_curve(speed1, data_file1, errors1)
+        speed2, errors2 = _normalize_curve(speed2, data_file2, errors2)
 
     fit1 = _fit_hill(pCa1, speed1, fix_smin=fix_smin)
     fit2 = _fit_hill(pCa2, speed2, fix_smin=fix_smin)
@@ -330,21 +430,22 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
     # ── Text output ────────────────────────────────────────────────────────────
     txt_file = out_prefix + '.txt'
     with open(txt_file, 'w') as f:
-        f.write(_format_fit_block(os.path.basename(data_file1), pCa1, speed1, fit1, normalized=normalize))
+        f.write(_format_fit_block(os.path.basename(data_file1), pCa1, speed1, fit1, normalized=normalize, errors=errors1))
         f.write("\n\n")
-        f.write(_format_fit_block(os.path.basename(data_file2), pCa2, speed2, fit2, normalized=normalize))
+        f.write(_format_fit_block(os.path.basename(data_file2), pCa2, speed2, fit2, normalized=normalize, errors=errors2))
     print(f"Results written to:  {txt_file}")
 
     # ── Plot ───────────────────────────────────────────────────────────────────
     pCa_smooth = np.linspace(min(pCa1.min(), pCa2.min()), max(pCa1.max(), pCa2.max()), 500)
 
     fig, ax = plt.subplots(figsize=(6, 4))
-    ax.plot(pCa1, speed1, 'o', color=color1, markersize=6)
+    _plot_points(ax, pCa1, speed1, errors1, color1)
     ax.plot(pCa_smooth, hill_func(pCa_smooth, *fit1['popt']), '-', color=color1, linewidth=2,
             label=_fit_label(fit1, prefix=short1, normalized=normalize))
-    ax.plot(pCa2, speed2, 'o', color=color2, markersize=6)
+    _plot_points(ax, pCa2, speed2, errors2, color2)
     ax.plot(pCa_smooth, hill_func(pCa_smooth, *fit2['popt']), '-', color=color2, linewidth=2,
             label=_fit_label(fit2, prefix=short2, normalized=normalize))
+    _label_error_bars(ax, errors1, errors2)
     ax.invert_xaxis()
     ax.set_xlabel('pCa')
     ax.set_ylabel('Normalized speed (0-1)' if normalize else 'Speed (nm/s)')
