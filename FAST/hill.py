@@ -330,11 +330,21 @@ def _layout(legend, aspect_ratio=None):
     legend.set_in_layout(True)
 
 
-def _plot_points(ax, pCa_data, speed_data, errors, color):
+def _applies_to(choice, curve):
     '''
-    Draw the averaged data points, with error bars if there are any
+    True if a style option ('1', '2', 'both' or None) covers curve '1' or '2'
     '''
-    ax.plot(pCa_data, speed_data, 'o', color=color, markersize=6)
+    return choice in (curve, 'both')
+
+
+def _plot_points(ax, pCa_data, speed_data, errors, color, open_circles=False):
+    '''
+    Draw the averaged data points, with error bars if there are any. Open
+    circles are filled white and drawn on top, so that neither the fitted
+    line nor the error bars show through them.
+    '''
+    style = dict(markerfacecolor='white', markeredgewidth=1.5, zorder=3) if open_circles else {}
+    ax.plot(pCa_data, speed_data, 'o', color=color, markersize=6, **style)
     if errors is not None:
         ax.errorbar(pCa_data, speed_data, yerr=errors['bars'], fmt='none', ecolor=color,
                     elinewidth=1.2, capsize=3, capthick=1.2)
@@ -350,7 +360,8 @@ def _label_error_bars(ax, *all_errors):
 
 
 def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=False, normalize=False, fix_smin=False,
-                 error_bars=None, error_col=None, aspect_ratio=None):
+                 error_bars=None, error_col=None, aspect_ratio=None,
+                 dashed=None, open_circles=None):
     parent_dir  = os.path.dirname(os.path.abspath(data_file))
     csv_stem    = os.path.splitext(os.path.basename(data_file))[0]
     short_label = _short_label(csv_stem)
@@ -384,8 +395,8 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
     speed_smooth = hill_func(pCa_smooth, *fit['popt'])
 
     fig, ax = _new_figure(aspect_ratio)
-    _plot_points(ax, pCa_data, speed_data, errors, 'black')
-    ax.plot(pCa_smooth, speed_smooth, '-', color='red', linewidth=2,
+    _plot_points(ax, pCa_data, speed_data, errors, 'black', _applies_to(open_circles, '1'))
+    ax.plot(pCa_smooth, speed_smooth, '--' if _applies_to(dashed, '1') else '-', color='red', linewidth=2,
             label=_fit_label(fit, prefix=short_label, normalized=normalize))
     _label_error_bars(ax, errors)
     ax.invert_xaxis()
@@ -408,7 +419,8 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
 def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa',
                           speed_col2=None, pca_col2=None, baseline_subtract=False,
                           color1='black', color2='red', normalize=False, fix_smin=False,
-                          error_bars=None, error_col=None, error_col2=None, aspect_ratio=None):
+                          error_bars=None, error_col=None, error_col2=None, aspect_ratio=None,
+                          dashed=None, open_circles=None):
     '''
     Fit two pCa/speed data files independently and plot both fits on the same
     graph (data_file1 in color1, data_file2 in color2 - default black/red),
@@ -463,11 +475,11 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
     pCa_smooth = np.linspace(min(pCa1.min(), pCa2.min()), max(pCa1.max(), pCa2.max()), 500)
 
     fig, ax = _new_figure(aspect_ratio)
-    _plot_points(ax, pCa1, speed1, errors1, color1)
-    ax.plot(pCa_smooth, hill_func(pCa_smooth, *fit1['popt']), '-', color=color1, linewidth=2,
+    _plot_points(ax, pCa1, speed1, errors1, color1, _applies_to(open_circles, '1'))
+    ax.plot(pCa_smooth, hill_func(pCa_smooth, *fit1['popt']), '--' if _applies_to(dashed, '1') else '-', color=color1, linewidth=2,
             label=_fit_label(fit1, prefix=short1, normalized=normalize))
-    _plot_points(ax, pCa2, speed2, errors2, color2)
-    ax.plot(pCa_smooth, hill_func(pCa_smooth, *fit2['popt']), '-', color=color2, linewidth=2,
+    _plot_points(ax, pCa2, speed2, errors2, color2, _applies_to(open_circles, '2'))
+    ax.plot(pCa_smooth, hill_func(pCa_smooth, *fit2['popt']), '--' if _applies_to(dashed, '2') else '-', color=color2, linewidth=2,
             label=_fit_label(fit2, prefix=short2, normalized=normalize))
     _label_error_bars(ax, errors1, errors2)
     ax.invert_xaxis()

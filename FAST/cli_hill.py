@@ -57,7 +57,13 @@ def main():
     parser.add_argument('-ec2',  help='Name of the error column for -d2 (Default: same as -ec)', default=None)
     parser.add_argument('-ar', type=aspect_ratio, default=None,
                         help='Aspect ratio (width:height) of the plot box, as W:H or a number, e.g. 1:1, 4:3 or 1.5 (Default: the standard shape, about 1.6)')
+    parser.add_argument('-dash', nargs='?', choices=['1', '2', 'both'], const='both', default=None,
+                        help='Draw the fitted line dashed. With -d2, add 1 or 2 to do this only for -d or only for -d2 (Default: solid)')
+    parser.add_argument('-open', nargs='?', choices=['1', '2', 'both'], const='both', default=None,
+                        help='Draw the data points as open circles. With -d2, add 1 or 2 to do this only for -d or only for -d2 (Default: filled)')
     args = parser.parse_args()
+    if not args.d2 and '2' in (args.dash, args.open):
+        parser.error('-dash 2 and -open 2 need a second file (-d2)')
     if args.ec2 and not args.ec:
         parser.error('-ec2 needs -ec')
     parser.print_help()
@@ -77,11 +83,13 @@ def main():
                                    color1=args.col1, color2=args.col2,
                                    normalize=args.nl, fix_smin=args.fixmin,
                                    error_bars=args.eb, error_col=args.ec, error_col2=args.ec2,
-                                   aspect_ratio=args.ar)
+                                   aspect_ratio=args.ar,
+                           dashed=args.dash, open_circles=args.open)
     else:
         hill.run_hill_fit(args.d, speed_col=args.c, pca_col=args.p,
                            baseline_subtract=args.bs, normalize=args.nl, fix_smin=args.fixmin,
-                           error_bars=args.eb, error_col=args.ec, aspect_ratio=args.ar)
+                           error_bars=args.eb, error_col=args.ec, aspect_ratio=args.ar,
+                           dashed=args.dash, open_circles=args.open)
 
 if __name__ == "__main__":
     main()
