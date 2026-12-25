@@ -306,6 +306,30 @@ def _fit_label(fit, prefix, normalized=False):
             f'S(pCa50)={fit["speed_at_pCa50"]:.2f}{su}')
 
 
+def _new_figure(aspect_ratio=None):
+    '''
+    Figure and axes for a Hill plot. aspect_ratio is the width/height of the
+    plot box itself; its height stays about the same, so only the width of
+    the plot changes and not the text size.
+    '''
+    if aspect_ratio is None:
+        return plt.subplots(figsize=(6, 4))
+    fig, ax = plt.subplots(figsize=(3.2 * aspect_ratio + 0.9, 4))
+    ax.set_box_aspect(1.0 / aspect_ratio)
+    return fig, ax
+
+
+def _layout(legend, aspect_ratio=None):
+    '''
+    Fit the axes into the figure. With a custom aspect ratio the legend is
+    left out of the calculation, as it can be wider than the plot and would
+    squeeze it (the saved image is still expanded to include the legend).
+    '''
+    legend.set_in_layout(aspect_ratio is None)
+    plt.tight_layout()
+    legend.set_in_layout(True)
+
+
 def _plot_points(ax, pCa_data, speed_data, errors, color):
     '''
     Draw the averaged data points, with error bars if there are any
@@ -326,7 +350,7 @@ def _label_error_bars(ax, *all_errors):
 
 
 def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=False, normalize=False, fix_smin=False,
-                 error_bars=None, error_col=None):
+                 error_bars=None, error_col=None, aspect_ratio=None):
     parent_dir  = os.path.dirname(os.path.abspath(data_file))
     csv_stem    = os.path.splitext(os.path.basename(data_file))[0]
     short_label = _short_label(csv_stem)
@@ -359,7 +383,7 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
     pCa_smooth   = np.linspace(pCa_data.min(), pCa_data.max(), 500)
     speed_smooth = hill_func(pCa_smooth, *fit['popt'])
 
-    fig, ax = plt.subplots(figsize=(6, 4))
+    fig, ax = _new_figure(aspect_ratio)
     _plot_points(ax, pCa_data, speed_data, errors, 'black')
     ax.plot(pCa_smooth, speed_smooth, '-', color='red', linewidth=2,
             label=_fit_label(fit, prefix=short_label, normalized=normalize))
@@ -371,8 +395,8 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
     # Legend placed below the axes so it never narrows the plot area itself;
     # bbox_inches='tight' on savefig below expands the saved image's height
     # to include it rather than clipping it off
-    ax.legend(fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.15), borderaxespad=0)
-    plt.tight_layout()
+    legend = ax.legend(fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.15), borderaxespad=0)
+    _layout(legend, aspect_ratio)
 
     for ext in ('.pdf', '.png'):
         path = out_prefix + ext
@@ -384,7 +408,7 @@ def run_hill_fit(data_file, speed_col='speed', pca_col='pCa', baseline_subtract=
 def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa',
                           speed_col2=None, pca_col2=None, baseline_subtract=False,
                           color1='black', color2='red', normalize=False, fix_smin=False,
-                          error_bars=None, error_col=None, error_col2=None):
+                          error_bars=None, error_col=None, error_col2=None, aspect_ratio=None):
     '''
     Fit two pCa/speed data files independently and plot both fits on the same
     graph (data_file1 in color1, data_file2 in color2 - default black/red),
@@ -438,7 +462,7 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
     # ── Plot ───────────────────────────────────────────────────────────────────
     pCa_smooth = np.linspace(min(pCa1.min(), pCa2.min()), max(pCa1.max(), pCa2.max()), 500)
 
-    fig, ax = plt.subplots(figsize=(6, 4))
+    fig, ax = _new_figure(aspect_ratio)
     _plot_points(ax, pCa1, speed1, errors1, color1)
     ax.plot(pCa_smooth, hill_func(pCa_smooth, *fit1['popt']), '-', color=color1, linewidth=2,
             label=_fit_label(fit1, prefix=short1, normalized=normalize))
@@ -453,8 +477,8 @@ def run_hill_fit_compare(data_file1, data_file2, speed_col='speed', pca_col='pCa
     # Legend placed below the axes so it never narrows the plot area itself;
     # bbox_inches='tight' on savefig below expands the saved image's height
     # to include it rather than clipping it off
-    ax.legend(fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.15), borderaxespad=0)
-    plt.tight_layout()
+    legend = ax.legend(fontsize=8, loc='upper center', bbox_to_anchor=(0.5, -0.15), borderaxespad=0)
+    _layout(legend, aspect_ratio)
 
     for ext in ('.pdf', '.png'):
         path = out_prefix + ext

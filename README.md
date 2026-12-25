@@ -33,7 +33,7 @@ This fork started as a minor update to Tural Aksel's original FASTrack program t
 - `fast` now resumes automatically after a crash or interruption, skipping movies (and **LEVEL2/LEVEL3** combined results) that a previous run already finished with the same analysis parameters, instead of reprocessing the whole batch from scratch (see "Resuming after a crash or interruption" below).
 - `fast` now reads raw micro-manager tif stacks directly, so `stack2tifs` is now a legacy command that is no longer needed and movies no longer need a second, exploded copy on disk (see "Preparation of movie files" below).
 - `hill` gains a `-fixmin` option that uses pCa 9 as the zero baseline (implying `-bs`) and fixes `S_min` at exactly 0 in the fit itself (a 3-parameter fit over `S_max`/`Ca50`/`n`), so the fitted curve actually passes through 0 rather than landing only approximately there (see "Hill equation fitting" below).
-- `hill` gains `-eb` (SD, SEM, 95% CI or range, computed from replicate rows) and `-ec` (a column of precomputed values) options to add error bars to each point (see "Hill equation fitting" below).
+- `hill` gains `-eb` (SD, SEM, 95% CI or range, computed from replicate rows) and `-ec` (a column of precomputed values) options to add error bars to each point, and `-ar` to set the aspect ratio of the plot (see "Hill equation fitting" below).
 
 **No changes were made to the core scientific calculations/algorithms** beyond the bug fixes noted above, which corrected unintended deviations from the original scoring logic rather than introducing new analysis behavior. **You should still cite the original paper by Tural Aksel** (see citation above) if you use this software or its outputs.
 
@@ -276,7 +276,7 @@ After installation, don't move the `FASTrack` directory to a different location 
 - Provide a CSV or Excel (`.xlsx`/`.xls`) file that contains at minimum a column of pCa values and a column of speed values. If multiple rows share the same pCa value they are averaged before fitting.
 
     ```
-    hill -d FILE [-c SPEED_COLUMN] [-p PCA_COLUMN] [-bs] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN]
+    hill -d FILE [-c SPEED_COLUMN] [-p PCA_COLUMN] [-bs] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN] [-ar RATIO]
     ```
 
     - **FILE** (`-d`): path to the CSV or Excel input file **(required)**.
@@ -295,10 +295,12 @@ After installation, don't move the `FASTrack` directory to a different location 
     - **ERROR_COLUMN** (`-ec`): use a column of already-calculated values instead, for files with one row per pCa. The column name is used as the label, so name it e.g. `SEM`. For `-d2`, the same column name is used unless **ERROR_COLUMN2** (`-ec2`) is given.
     - With `-bs`/`-fixmin` the error bars keep their size (the uncertainty of the pCa 9 baseline is not added to the other points). With `-nl` they are scaled together with the curve.
 
+- **Aspect ratio** (`-ar RATIO`): width:height of the plot box (the area inside the axes), as `W:H` or a number, e.g. `-ar 1:1` for a square plot, `-ar 4:3` or `-ar 1.5`. Must be between 0.2 and 5. The plot's height and text size stay about the same; only its width changes **(Default: the standard shape, about 1.6)**.
+
 - To compare two conditions on the same graph, pass a second file with `-d2`. Each file is still fit independently (its own Hill curve, its own reported parameters), but both are drawn on one plot and reported in one text file:
 
     ```
-    hill -d FILE1 -d2 FILE2 [-c2 SPEED_COLUMN2] [-p2 PCA_COLUMN2] [-col1 COLOR1] [-col2 COLOR2] [-bs] [-nl] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN [-ec2 ERROR_COLUMN2]]
+    hill -d FILE1 -d2 FILE2 [-c2 SPEED_COLUMN2] [-p2 PCA_COLUMN2] [-col1 COLOR1] [-col2 COLOR2] [-bs] [-nl] [-fixmin] [-eb TYPE | -ec ERROR_COLUMN [-ec2 ERROR_COLUMN2]] [-ar RATIO]
     ```
 
     - **FILE2** (`-d2`): path to a second CSV or Excel input file, fit and plotted alongside `-d` **(optional - omitting it runs the original single-file behavior)**.

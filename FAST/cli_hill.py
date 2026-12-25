@@ -5,6 +5,19 @@ import warnings
 
 from FAST import hill
 
+def aspect_ratio(text):
+    '''
+    Parse a width:height ratio given as W:H (e.g. 4:3) or a number (e.g. 1.5)
+    '''
+    try:
+        width, _, height = text.partition(':')
+        ratio = float(width) / (float(height) if height else 1.0)
+    except (ValueError, ZeroDivisionError):
+        raise argparse.ArgumentTypeError(f"'{text}' is not a ratio like 4:3 or 1.5")
+    if not 0.2 <= ratio <= 5:
+        raise argparse.ArgumentTypeError('the ratio must be between 0.2 (1:5) and 5 (5:1)')
+    return ratio
+
 def main():
     warnings.filterwarnings("ignore")
 
@@ -42,6 +55,8 @@ def main():
     error_group.add_argument('-ec', default=None,
                         help='Add error bars from a column of already-calculated values in -d, for files with one row per pCa')
     parser.add_argument('-ec2',  help='Name of the error column for -d2 (Default: same as -ec)', default=None)
+    parser.add_argument('-ar', type=aspect_ratio, default=None,
+                        help='Aspect ratio (width:height) of the plot box, as W:H or a number, e.g. 1:1, 4:3 or 1.5 (Default: the standard shape, about 1.6)')
     args = parser.parse_args()
     if args.ec2 and not args.ec:
         parser.error('-ec2 needs -ec')
@@ -61,11 +76,12 @@ def main():
                                    baseline_subtract=args.bs,
                                    color1=args.col1, color2=args.col2,
                                    normalize=args.nl, fix_smin=args.fixmin,
-                                   error_bars=args.eb, error_col=args.ec, error_col2=args.ec2)
+                                   error_bars=args.eb, error_col=args.ec, error_col2=args.ec2,
+                                   aspect_ratio=args.ar)
     else:
         hill.run_hill_fit(args.d, speed_col=args.c, pca_col=args.p,
                            baseline_subtract=args.bs, normalize=args.nl, fix_smin=args.fixmin,
-                           error_bars=args.eb, error_col=args.ec)
+                           error_bars=args.eb, error_col=args.ec, aspect_ratio=args.ar)
 
 if __name__ == "__main__":
     main()
